@@ -107,7 +107,15 @@ const getLoadKey = (l: { rota?: string; observacoes?: string; data?: string; id?
   return `${data}__${rota}`;
 };
 
-// dedupeLoads defined earlier
+const dedupeLoads = (loads: ExternalLoad[]): ExternalLoad[] => {
+  const seen = new Set<string>();
+  return loads.filter(l => {
+    const key = (l.id || getLoadKey(l)).trim().toUpperCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
 
 const playNotificationSound = () => {
   try {
@@ -1390,34 +1398,29 @@ const ExternalLoads = () => {
       }
 
       const generatedLoads: ExternalLoad[] = rawResumo.map((carga: any, idx: number) => {
-        // Filtra as entregas desta carga pelo Embarque (preferencial) ou Romaneio.
-        // Usa Set de índices para evitar que a mesma linha entre duas vezes (caso satisfaça ambas as condições).
-        const entregasSetIdx = new Set<number>();
-        rawEntregas.forEach((e: any, eIdx: number) => {
-          const matchEmbarque = e['Embarque'] && carga['Embarque'] && e['Embarque'] === carga['Embarque'];
-          const matchRomaneio = e['Romaneio'] && carga['Romaneio'] && String(e['Romaneio']) === String(carga['Romaneio']);
-          if (matchEmbarque || matchRomaneio) entregasSetIdx.add(eIdx);
-        });
-        const todasEntregasMatch = Array.from(entregasSetIdx).map(i => rawEntregas[i]);
+        const cargaEmb = String(carga['Embarque'] || '').trim();
+        const cargaRom = String(carga['Romaneio'] || '').trim();
+        const temEmbarqueValido = cargaEmb !== '' && !cargaEmb.startsWith('TEMP-');
 
-        // Limite por peso declarado da carga: acumula entregas até atingir o peso informado no Resumo.
-        // Isso resolve casos em que o mesmo Romaneio aparece em múltiplas cargas (mesma chave, pesos distintos).
-        const declaredWeight = parseWeightNumber(carga['Peso (kg)']);
-        let entregasDaCarga: any[];
-        if (declaredWeight > 0 && todasEntregasMatch.length > 0) {
-          let accWeight = 0;
-          entregasDaCarga = [];
-          for (const e of todasEntregasMatch) {
-            const w = parseWeightNumber(e['Peso (kg)']);
-            // Adiciona a entrega se ainda não atingiu o peso ou se é a primeira (peso zero)
-            entregasDaCarga.push(e);
-            accWeight += w;
-            // Para quando o peso acumulado atingir (ou ultrapassar) o peso declarado
-            if (accWeight >= declaredWeight * 0.98) break;
+        // Filtra as entregas desta carga priorizando ESTRITAMENTE o Embarque oficial.
+        // O Romaneio SÓ é usado se a carga ou entrega não possuírem Embarque informado,
+        // evitando que cargas distintas que compartilham o mesmo Romaneio (ex: cargas do PI)
+        // tenham suas entregas somadas e duplicadas.
+        const entregasDaCarga = rawEntregas.filter((e: any) => {
+          const eEmb = String(e['Embarque'] || '').trim();
+          const eRom = String(e['Romaneio'] || '').trim();
+
+          if (temEmbarqueValido && eEmb !== '' && !eEmb.startsWith('TEMP-')) {
+            return eEmb.toUpperCase() === cargaEmb.toUpperCase();
           }
-        } else {
-          entregasDaCarga = todasEntregasMatch;
-        }
+          if (cargaEmb !== '' && eEmb !== '') {
+            return eEmb.toUpperCase() === cargaEmb.toUpperCase();
+          }
+          if (cargaRom !== '' && eRom !== '') {
+            return eRom === cargaRom;
+          }
+          return false;
+        });
 
         const targetEntregas = entregasDaCarga.length > 0 ? entregasDaCarga : [carga];
 
