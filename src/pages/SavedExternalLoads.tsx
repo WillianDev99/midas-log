@@ -23,6 +23,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/components/AuthProvider';
 import { Badge } from '@/components/ui/badge';
 import { Link } from 'react-router-dom';
+import { buildDriverOrderPrintHtml, printHtmlDocument } from '@/utils/printHtml';
 
 const SavedExternalLoads = () => {
   const { user } = useAuth();
@@ -66,104 +67,29 @@ const SavedExternalLoads = () => {
   };
 
   const handlePrintMotorista = (load: any) => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
     const logoUrl = window.location.origin + "/logo.png";
     const totalWeight = load.deliveries?.reduce((acc: number, d: any) => acc + d.weight, 0) || 0;
     const totalToPayFormatted = formatCurrency(load.total_to_pay || 0);
 
-    const content = `
-      <html>
-        <head>
-          <title>Ordem de Carregamento - Midas Log</title>
-          <style>
-            body { font-family: sans-serif; padding: 40px; color: #333; line-height: 1.6; }
-            .header { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #f59e0b; padding-bottom: 20px; margin-bottom: 30px; }
-            .logo { height: 70px; }
-            .title { font-size: 28px; font-weight: bold; color: #1e293b; }
-            .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px; background: #f8fafc; padding: 20px; border-radius: 8px; }
-            .info-label { font-weight: bold; color: #64748b; text-transform: uppercase; font-size: 11px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-            th { background: #1e293b; color: white; text-align: left; padding: 12px; border: 1px solid #e2e8f0; font-size: 12px; text-transform: uppercase; }
-            td { padding: 12px; border: 1px solid #e2e8f0; font-size: 13px; }
-            .total-row { background: #f1f5f9; font-weight: bold; font-size: 16px; }
-            .note { margin-top: 40px; padding: 20px; border: 2px dashed #cbd5e1; border-radius: 8px; text-align: left; font-size: 14px; }
-            .note-title { font-weight: bold; color: #b91c1c; font-size: 16px; margin-bottom: 10px; display: block; }
-            .footer { margin-top: 50px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; pt: 20px; }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <img src="${logoUrl}" class="logo" />
-            <div class="title">Ordem de Carregamento</div>
-          </div>
-          <div class="info-grid">
-            <div class="info-item">
-              <div class="info-label">Rota</div>
-              <div style="font-size: 16px; font-weight: bold;">${load.rota}</div>
-            </div>
-            <div class="info-item">
-              <div class="info-label">Motorista</div>
-              <div style="font-size: 16px; font-weight: bold;">${load.driver_name || 'NÃO INFORMADO'}</div>
-            </div>
-            <div class="info-item">
-              <div class="info-label">Data de Emissão</div>
-              <div>${new Date(load.created_at).toLocaleDateString('pt-BR')}</div>
-            </div>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 60px">Entr.</th>
-                <th>Cidade</th>
-                <th style="width: 60px">UF</th>
-                <th style="width: 100px">Tipo</th>
-                <th style="width: 120px">Peso (KG)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${load.deliveries?.map((d: any, idx: number) => `
-                <tr>
-                  <td style="text-align: center">${idx + 1}</td>
-                  <td style="text-transform: uppercase">${d.city}</td>
-                  <td style="text-align: center; font-weight: bold;">${d.uf}</td>
-                  <td style="text-align: center">${d.type}</td>
-                  <td style="text-align: right">${formatCurrency(d.weight)}</td>
-                </tr>
-              `).join('')}
-              <tr class="total-row">
-                <td colspan="4" style="text-align: right">PESO TOTAL:</td>
-                <td style="text-align: right;">${formatCurrency(totalWeight)} KG</td>
-              </tr>
-              <tr class="total-row">
-                <td colspan="4" style="text-align: right">VALOR DO FRETE:</td>
-                <td style="text-align: right; color: #15803d;">R$ ${totalToPayFormatted}</td>
-              </tr>
-            </tbody>
-          </table>
+    const content = buildDriverOrderPrintHtml({
+      logoUrl,
+      rota: load.rota,
+      driverName: load.driver_name || 'NÃO INFORMADO',
+      emissionDate: new Date(load.created_at).toLocaleDateString('pt-BR'),
+      deliveries: (load.deliveries || []).map((d: any) => ({
+        city: d.city,
+        uf: d.uf,
+        type: d.type,
+        weightFormatted: formatCurrency(d.weight),
+      })),
+      totalWeightFormatted: formatCurrency(totalWeight),
+      totalToPayFormatted,
+    });
 
-          <div class="note">
-            <span class="note-title">⚠️ INFORMAÇÕES IMPORTANTES:</span>
-            <p>• O DESCARREGO SERÁ POR CONTA DO MOTORISTA.</p>
-            <p>• QUANTIDADE DE CHAPATEX NECESSÁRIA:<br>
-               &nbsp;&nbsp;- TRUCK: 16 CHAPATEX<br>
-               &nbsp;&nbsp;- BITRUCK: 24 CHAPATEX<br>
-               &nbsp;&nbsp;- CARRETA: 32 CHAPATEX</p>
-            <p>• VESTIMENTA EXIGIDA PELA FÁBRICA: Usar calça e calçado fechado.</p>
-            <p>• AO CHEGAR NA FÁBRICA: Apresentar-se na portaria e informar que está para retirar uma carga contratada com a <strong>Midas Logística</strong>.</p>
-          </div>
-
-          <div class="footer">Midas Logística - Eficiência em Movimento</div>
-        </body>
-      </html>
-    `;
-    printWindow.document.write(content);
-    printWindow.document.close();
+    printHtmlDocument(content);
   };
 
   const handlePrintCompleto = (load: any) => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
     const logoUrl = window.location.origin + "/logo.png";
     const totalWeight = load.deliveries?.reduce((acc: number, d: any) => acc + d.weight, 0) || 0;
     const baseFreight = load.deliveries?.reduce((acc: number, d: any) => acc + d.freight, 0) || 0;
@@ -216,7 +142,7 @@ const SavedExternalLoads = () => {
               </tr>
             </thead>
             <tbody>
-              ${load.deliveries?.map((d: any) => `
+              ${(load.deliveries || []).map((d: any) => `
                 <tr>
                   <td>${d.city}</td>
                   <td style="text-align:center">${d.uf}</td>
@@ -251,8 +177,7 @@ const SavedExternalLoads = () => {
         </body>
       </html>
     `;
-    printWindow.document.write(content);
-    printWindow.document.close();
+    printHtmlDocument(content);
   };
 
   const sortedLoads = useMemo(() => {
