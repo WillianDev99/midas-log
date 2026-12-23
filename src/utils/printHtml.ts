@@ -1,3 +1,5 @@
+import { showError } from '@/utils/toast';
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -7,55 +9,66 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-function triggerPrintNow(targetWindow: Window): void {
-  try {
-    targetWindow.focus();
-    targetWindow.print();
-  } catch (err) {
-    console.error('Erro ao acionar impressão:', err);
+const PRINT_TOOLBAR_HTML = `
+  <style>
+    .midas-print-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .midas-print-btn {
+      background: #0f172a;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .midas-print-btn:hover {
+      background: #1e293b;
+    }
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+  <div class="midas-print-toolbar no-print">
+    <button type="button" class="midas-print-btn" onclick="window.print()">
+      Imprimir / Salvar PDF
+    </button>
+  </div>
+`;
+
+function withPrintToolbar(content: string): string {
+  if (content.includes('midas-print-toolbar')) {
+    return content;
   }
+  if (content.includes('<body>')) {
+    return content.replace('<body>', `<body>${PRINT_TOOLBAR_HTML}`);
+  }
+  return `${PRINT_TOOLBAR_HTML}${content}`;
 }
 
 /**
- * Abre o HTML para impressão em nova aba/janela e aciona a caixa de impressão.
- * Caso pop-ups estejam bloqueados pelo navegador, utiliza um iframe oculto como fallback.
+ * Abre o HTML formatado em uma nova guia do navegador, sem disparar a
+ * caixa de impressão automaticamente. Inclui um botão de impressão opcional na guia.
  */
 export function printHtmlDocument(content: string): void {
+  const htmlWithToolbar = withPrintToolbar(content);
   const printWindow = window.open('', '_blank');
   if (printWindow) {
     printWindow.document.open();
-    printWindow.document.write(content);
+    printWindow.document.write(htmlWithToolbar);
     printWindow.document.close();
-    triggerPrintNow(printWindow);
+    printWindow.focus();
     return;
   }
 
-  const frameId = 'midas-print-frame';
-  let iframe = document.getElementById(frameId) as HTMLIFrameElement | null;
-  if (iframe?.parentNode) {
-    iframe.parentNode.removeChild(iframe);
-  }
-
-  iframe = document.createElement('iframe');
-  iframe.id = frameId;
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.style.visibility = 'hidden';
-  document.body.appendChild(iframe);
-
-  const frameWindow = iframe.contentWindow;
-  if (!frameWindow) {
-    return;
-  }
-
-  frameWindow.document.open();
-  frameWindow.document.write(content);
-  frameWindow.document.close();
-  triggerPrintNow(frameWindow);
+  showError('O navegador bloqueou a abertura da nova guia (pop-up). Permita pop-ups para este site e tente novamente.');
 }
 
 export interface DriverOrderPrintDelivery {
