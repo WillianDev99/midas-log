@@ -1,4 +1,5 @@
-import { showError } from '@/utils/toast';
+import React from 'react';
+import { toast } from 'sonner';
 
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -68,7 +69,54 @@ export function printHtmlDocument(content: string): void {
     return;
   }
 
-  showError('O navegador bloqueou a abertura da nova guia (pop-up). Permita pop-ups para este site e tente novamente.');
+  const blob = new Blob([htmlWithToolbar], { type: 'text/html;charset=utf-8' });
+  const blobUrl = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+
+  const blobWindow = window.open(blobUrl, '_blank');
+  if (blobWindow) {
+    blobWindow.focus();
+    return;
+  }
+
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+
+  toast.custom(
+    (t) =>
+      React.createElement(
+        'div',
+        {
+          className:
+            'bg-white border border-slate-200 shadow-lg rounded-lg p-3 flex items-center justify-between gap-3 w-[360px] max-w-[92vw]',
+        },
+        React.createElement(
+          'div',
+          { className: 'text-xs text-slate-700' },
+          React.createElement('div', { className: 'font-bold text-slate-900 mb-0.5' }, 'Abertura automática bloqueada'),
+          React.createElement('div', null, 'Se a nova guia não abriu, clique em Abrir Guia.')
+        ),
+        React.createElement(
+          'a',
+          {
+            href: blobUrl,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            onClick: () => toast.dismiss(t),
+            className:
+              'shrink-0 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3 py-1.5 rounded-md no-underline',
+          },
+          'Abrir Guia'
+        )
+      ),
+    { duration: 15000 }
+  );
 }
 
 export interface DriverOrderPrintDelivery {
